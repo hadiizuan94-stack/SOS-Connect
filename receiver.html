@@ -1,83 +1,79 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SOS Receiver</title>
-
+<title>SOS Connect Receiver</title>
 <style>
-* {box-sizing:border-box}
 body {
-  margin:0;
-  min-height:100vh;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  background:#10131a;
-  font-family:Arial,sans-serif;
-  color:white;
-  transition:background .3s;
+  margin: 0;
+  background: #111827;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  padding: 25px 15px;
 }
-body.alerting {background:#7a0000}
-.container {
-  width:100%;
-  max-width:480px;
-  padding:25px;
-  text-align:center;
-}
-h1 {letter-spacing:3px;font-size:30px}
-.status {margin:20px;color:#aaa}
 .card {
-  background:#1c2230;
-  border-radius:22px;
-  padding:25px;
-  margin-top:20px;
+  max-width: 480px;
+  margin: 20px auto;
+  background: #1f2937;
+  border-radius: 18px;
+  padding: 25px;
 }
-#alertText {
-  font-size:30px;
-  font-weight:bold;
-  margin:25px 0;
+h1 { color: #22c55e; }
+#alertBox {
+  display: none;
+  background: #b91c1c;
+  padding: 20px;
+  border-radius: 15px;
+  animation: pulse 1s infinite;
 }
-#ack {
-  width:100%;
-  padding:28px 15px;
-  border:0;
-  border-radius:20px;
-  background:#16a34a;
-  color:white;
-  font-size:25px;
-  font-weight:bold;
-  cursor:pointer;
+button {
+  padding: 15px;
+  width: 100%;
+  margin-top: 12px;
+  border: none;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
 }
-#ack:disabled {
-  opacity:.35;
-  cursor:not-allowed;
+#ackBtn { background: #22c55e; color: #111; }
+#enableBtn { background: #2563eb; color: white; }
+#status { color: #22c55e; font-weight: bold; }
+#tokenBox {
+  word-break: break-all;
+  font-size: 12px;
+  color: #9ca3af;
 }
-.small {font-size:13px;color:#888}
+@keyframes pulse {
+  50% { opacity: .65; }
+}
 </style>
 </head>
 
 <body>
-<div class="container">
-
-<h1>SOS CONNECT</h1>
-<div class="status" id="connection">Connecting...</div>
 
 <div class="card">
-  <div id="alertText">STANDBY</div>
-  <div id="detail">No active alert</div>
-</div>
+  <h1>SOS CONNECT</h1>
+  <p>Receiver Station</p>
+  <p>Connection: <span id="status">CONNECTING...</span></p>
 
-<button id="ack" disabled style="margin-top:25px">
-ACKNOWLEDGE
-</button>
+  <button id="enableBtn">ENABLE PUSH NOTIFICATIONS</button>
+  <p id="pushStatus">Push notification not enabled</p>
+  <div id="tokenBox"></div>
 
-<p class="small" id="info">Waiting for alert</p>
-
+  <div id="alertBox">
+    <h2>🚨 EMERGENCY ALERT</h2>
+    <p>Emergency signal received!</p>
+    <button id="ackBtn">ACKNOWLEDGE</button>
+  </div>
 </div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
 <script>
 const firebaseConfig = {
@@ -87,105 +83,56 @@ const firebaseConfig = {
   projectId: "sos-connect-2026-bb4f5",
   storageBucket: "sos-connect-2026-bb4f5.firebasestorage.app",
   messagingSenderId: "125748463508",
-  appId: "1:125748463508:web:4e1f9e98e8b73d7fb77181"
+  appId: "1:125748463508:web:4e1f9e98e8b73d7fb77181",
+  measurementId: "G-E4YK7B0LDM"
 };
 
+const VAPID_KEY = "BB7Rl_1tWh54d3_IGTL8LLsm92J4y44H5IFmX4KkAFtC7u-WAdjDLBizM8Eug2mpNU9HNa-WEuIsRZ8RL3z6MPc";
+
 firebase.initializeApp(firebaseConfig);
+
 const db = firebase.database();
+const messaging = firebase.messaging();
 
-const connection = document.getElementById("connection");
-const alertText = document.getElementById("alertText");
-const detail = document.getElementById("detail");
-const ack = document.getElementById("ack");
-const info = document.getElementById("info");
+const statusEl = document.getElementById("status");
+const alertBox = document.getElementById("alertBox");
+const ackBtn = document.getElementById("ackBtn");
+const enableBtn = document.getElementById("enableBtn");
+const pushStatus = document.getElementById("pushStatus");
+const tokenBox = document.getElementById("tokenBox");
 
-let currentAlert = false;
-let audioContext = null;
-let soundTimer = null;
-let acknowledged = false;
+let currentAlert = null;
 
-db.ref(".info/connected").on("value", snapshot => {
-  connection.textContent = snapshot.val()
-    ? "🟢 CONNECTED"
-    : "🔴 DISCONNECTED";
+// Database connection status
+db.ref(".info/connected").on("value", snap => {
+  statusEl.textContent = snap.val() ? "CONNECTED" : "DISCONNECTED";
+  statusEl.style.color = snap.val() ? "#22c55e" : "#ef4444";
 });
 
-function beep() {
-  try {
-    if (!audioContext) {
-      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+// SOS realtime listener
+db.ref("sos/current").on("value", snap => {
+  currentAlert = snap.val();
+
+  if (currentAlert && currentAlert.active) {
+    alertBox.style.display = "block";
+
+    if (currentAlert.acknowledged) {
+      ackBtn.textContent = "ACKNOWLEDGED";
+      ackBtn.disabled = true;
+    } else {
+      ackBtn.textContent = "ACKNOWLEDGE";
+      ackBtn.disabled = false;
     }
-
-    if (audioContext.state === "suspended") {
-      audioContext.resume();
-    }
-
-    const oscillator = audioContext.createOscillator();
-    const gain = audioContext.createGain();
-
-    oscillator.type = "square";
-    oscillator.frequency.value = 1000;
-    gain.gain.value = 0.3;
-
-    oscillator.connect(gain);
-    gain.connect(audioContext.destination);
-
-    oscillator.start();
-    oscillator.stop(audioContext.currentTime + 0.4);
-  } catch(e) {}
-}
-
-function startSound() {
-  if (soundTimer) return;
-  beep();
-  soundTimer = setInterval(beep, 1200);
-}
-
-function stopSound() {
-  if (soundTimer) {
-    clearInterval(soundTimer);
-    soundTimer = null;
+  } else {
+    alertBox.style.display = "none";
+    ackBtn.disabled = false;
+    ackBtn.textContent = "ACKNOWLEDGE";
   }
-}
-
-db.ref("sos/current").on("value", snapshot => {
-  const data = snapshot.val();
-
-  currentAlert = !!(data && data.active);
-  acknowledged = !!(data && data.acknowledged);
-
-  if (!currentAlert) {
-    document.body.classList.remove("alerting");
-    alertText.textContent = "STANDBY";
-    detail.textContent = "No active alert";
-    ack.disabled = true;
-    info.textContent = "Waiting for alert";
-    stopSound();
-    return;
-  }
-
-  if (acknowledged) {
-    document.body.classList.remove("alerting");
-    alertText.textContent = "ALERT RECEIVED";
-    detail.textContent = "Acknowledged";
-    ack.disabled = true;
-    info.textContent = "Alert acknowledged";
-    stopSound();
-    return;
-  }
-
-  document.body.classList.add("alerting");
-  alertText.textContent = "🚨 EMERGENCY";
-  detail.textContent = "ALERT RECEIVED";
-  ack.disabled = false;
-  info.textContent = "Press ACKNOWLEDGE";
-  startSound();
 });
 
-ack.addEventListener("click", async () => {
-  if (!currentAlert) return;
-
-  ack.disabled = true;
+// Acknowledge alert
+ackBtn.addEventListener("click", async () => {
+  if (!currentAlert || !currentAlert.active) return;
 
   try {
     await db.ref("sos/current").update({
@@ -193,11 +140,60 @@ ack.addEventListener("click", async () => {
       acknowledgedAt: Date.now()
     });
 
-    stopSound();
-    info.textContent = "Acknowledgement sent";
-  } catch(e) {
-    ack.disabled = false;
-    info.textContent = "Failed to acknowledge";
+    ackBtn.textContent = "ACKNOWLEDGED";
+    ackBtn.disabled = true;
+  } catch (error) {
+    alert("Acknowledgement failed: " + error.message);
+  }
+});
+
+// Enable push notifications
+enableBtn.addEventListener("click", async () => {
+  try {
+    pushStatus.textContent = "Requesting permission...";
+
+    const permission = await Notification.requestPermission();
+
+    if (permission !== "granted") {
+      pushStatus.textContent = "Notification permission denied.";
+      return;
+    }
+
+    const swRegistration = await navigator.serviceWorker.register(
+      "/SOS-Connect/firebase-messaging-sw.js"
+    );
+
+    const token = await messaging.getToken({
+      vapidKey: VAPID_KEY,
+      serviceWorkerRegistration: swRegistration
+    });
+
+    if (!token) {
+      pushStatus.textContent = "Unable to obtain FCM token.";
+      return;
+    }
+
+    pushStatus.textContent = "Push permission enabled.";
+    tokenBox.textContent = "FCM token: " + token;
+    enableBtn.textContent = "PUSH ENABLED";
+
+    console.log("FCM TOKEN:", token);
+
+  } catch (error) {
+    pushStatus.textContent = "Error: " + error.message;
+    console.error(error);
+  }
+});
+
+// Foreground push listener
+messaging.onMessage(payload => {
+  console.log("Foreground message received:", payload);
+
+  if (Notification.permission === "granted") {
+    new Notification("🚨 SOS CONNECT ALERT", {
+      body: "Emergency alert received!",
+      tag: "sos-alert"
+    });
   }
 });
 </script>
