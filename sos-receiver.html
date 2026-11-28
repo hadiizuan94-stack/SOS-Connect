@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOS Receiver</title>
+
+<style>
+* {box-sizing:border-box}
+body {
+  margin:0;
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:#10131a;
+  font-family:Arial,sans-serif;
+  color:white;
+  transition:background .3s;
+}
+body.alerting {background:#7a0000}
+.container {
+  width:100%;
+  max-width:480px;
+  padding:25px;
+  text-align:center;
+}
+h1 {letter-spacing:3px;font-size:30px}
+.status {margin:20px;color:#aaa}
+.card {
+  background:#1c2230;
+  border-radius:22px;
+  padding:25px;
+  margin-top:20px;
+}
+#alertText {
+  font-size:30px;
+  font-weight:bold;
+  margin:25px 0;
+}
+#ack {
+  width:100%;
+  padding:28px 15px;
+  border:0;
+  border-radius:20px;
+  background:#16a34a;
+  color:white;
+  font-size:25px;
+  font-weight:bold;
+  cursor:pointer;
+}
+#ack:disabled {
+  opacity:.35;
+  cursor:not-allowed;
+}
+.small {font-size:13px;color:#888}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>SOS CONNECT</h1>
+<div class="status" id="connection">Connecting...</div>
+
+<div class="card">
+  <div id="alertText">STANDBY</div>
+  <div id="detail">No active alert</div>
+</div>
+
+<button id="ack" disabled style="margin-top:25px">
+ACKNOWLEDGE
+</button>
+
+<p class="small" id="info">Waiting for alert</p>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyA0lf7eH6azSsb1P8-glZzgGzpn8ft7RM0",
+  authDomain: "sos-connect-2026-bb4f5.firebaseapp.com",
+  databaseURL: "https://sos-connect-2026-bb4f5-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "sos-connect-2026-bb4f5",
+  storageBucket: "sos-connect-2026-bb4f5.firebasestorage.app",
+  messagingSenderId: "125748463508",
+  appId: "1:125748463508:web:4e1f9e98e8b73d7fb77181"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+const connection = document.getElementById("connection");
+const alertText = document.getElementById("alertText");
+const detail = document.getElementById("detail");
+const ack = document.getElementById("ack");
+const info = document.getElementById("info");
+
+let currentAlert = false;
+let audioContext = null;
+let soundTimer = null;
+let acknowledged = false;
+
+db.ref(".info/connected").on("value", snapshot => {
+  connection.textContent = snapshot.val()
+    ? "🟢 CONNECTED"
+    : "🔴 DISCONNECTED";
+});
+
+function beep() {
+  try {
+    if (!audioContext) {
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    if (audioContext.state === "suspended") {
+      audioContext.resume();
+    }
+
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.type = "square";
+    oscillator.frequency.value = 1000;
+    gain.gain.value = 0.3;
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + 0.4);
+  } catch(e) {}
+}
+
+function startSound() {
+  if (soundTimer) return;
+  beep();
+  soundTimer = setInterval(beep, 1200);
+}
+
+function stopSound() {
+  if (soundTimer) {
+    clearInterval(soundTimer);
+    soundTimer = null;
+  }
+}
+
+db.ref("sos/current").on("value", snapshot => {
+  const data = snapshot.val();
+
+  currentAlert = !!(data && data.active);
+  acknowledged = !!(data && data.acknowledged);
+
+  if (!currentAlert) {
+    document.body.classList.remove("alerting");
+    alertText.textContent = "STANDBY";
+    detail.textContent = "No active alert";
+    ack.disabled = true;
+    info.textContent = "Waiting for alert";
+    stopSound();
+    return;
+  }
+
+  if (acknowledged) {
+    document.body.classList.remove("alerting");
+    alertText.textContent = "ALERT RECEIVED";
+    detail.textContent = "Acknowledged";
+    ack.disabled = true;
+    info.textContent = "Alert acknowledged";
+    stopSound();
+    return;
+  }
+
+  document.body.classList.add("alerting");
+  alertText.textContent = "🚨 EMERGENCY";
+  detail.textContent = "ALERT RECEIVED";
+  ack.disabled = false;
+  info.textContent = "Press ACKNOWLEDGE";
+  startSound();
+});
+
+ack.addEventListener("click", async () => {
+  if (!currentAlert) return;
+
+  ack.disabled = true;
+
+  try {
+    await db.ref("sos/current").update({
+      acknowledged: true,
+      acknowledgedAt: Date.now()
+    });
+
+    stopSound();
+    info.textContent = "Acknowledgement sent";
+  } catch(e) {
+    ack.disabled = false;
+    info.textContent = "Failed to acknowledge";
+  }
+});
+</script>
+</body>
+</html>
