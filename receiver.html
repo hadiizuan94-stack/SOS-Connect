@@ -172,6 +172,12 @@ enableBtn.addEventListener("click", async () => {
       pushStatus.textContent = "Unable to obtain FCM token.";
       return;
     }
+    
+    await db.ref("sos/receivers").push({
+  token: token,
+  registeredAt: Date.now(),
+  device: navigator.userAgent
+});
 
     pushStatus.textContent = "Push permission enabled.";
     tokenBox.textContent = "FCM token: " + token;
