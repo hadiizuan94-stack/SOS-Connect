@@ -1,0 +1,119 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOS Connect</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin:0; background:#10131b; color:white; font-family:Arial,sans-serif;
+  min-height:100vh; display:flex; align-items:center; justify-content:center;
+}
+.container { width:100%; max-width:450px; padding:25px; text-align:center; }
+h1 { letter-spacing:4px; margin-bottom:10px; }
+.status { color:#aaa; margin:20px 0; }
+button {
+  border:0; border-radius:18px; padding:22px; font-size:22px;
+  font-weight:bold; cursor:pointer; width:100%; margin:12px 0;
+}
+#send { background:#e93636; color:white; box-shadow:0 0 25px #e9363650; }
+#cancel { background:#343b4c; color:white; font-size:17px; }
+.card { background:#1d2433; padding:25px; border-radius:20px; margin-top:20px; }
+.small { color:#9aa4b5; font-size:13px; margin-top:25px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>SOS CONNECT</h1>
+  <div class="status" id="connection">🟡 Connecting...</div>
+
+  <button id="send">🚨 SEND ALERT</button>
+  <button id="cancel" style="display:none">CANCEL ALERT</button>
+
+  <div class="card">
+    <h3>Alert Status</h3>
+    <div id="alertStatus">No active alert</div>
+    <p id="ackStatus" style="color:#aaa">Waiting</p>
+  </div>
+
+  <div class="small">SOS Connect Alert System</div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
+import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA0lf7eH6azSsb1P8-glZzgGzpn8ft7RM0",
+  authDomain: "sos-connect-2026-bb4f5.firebaseapp.com",
+  databaseURL: "https://sos-connect-2026-bb4f5-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "sos-connect-2026-bb4f5",
+  storageBucket: "sos-connect-2026-bb4f5.firebasestorage.app",
+  messagingSenderId: "125748463508",
+  appId: "1:125748463508:web:4e1f9e98e8b73d7fb77181",
+  measurementId: "G-E4YK7B0LDM"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const alertRef = ref(db, "sos/current");
+
+const sendBtn = document.getElementById("send");
+const cancelBtn = document.getElementById("cancel");
+const connection = document.getElementById("connection");
+const alertStatus = document.getElementById("alertStatus");
+const ackStatus = document.getElementById("ackStatus");
+
+onValue(ref(db, ".info/connected"), snapshot => {
+  connection.textContent = snapshot.val() ? "🟢 CONNECTED" : "🔴 DISCONNECTED";
+});
+
+sendBtn.onclick = async () => {
+  try {
+    await set(alertRef, {
+      active: true,
+      timestamp: Date.now(),
+      acknowledged: false
+    });
+  } catch(e) {
+    alert("Failed to send alert: " + e.message);
+  }
+};
+
+cancelBtn.onclick = async () => {
+  try {
+    await set(alertRef, {
+      active: false,
+      timestamp: Date.now(),
+      acknowledged: false
+    });
+  } catch(e) {
+    alert("Failed to cancel: " + e.message);
+  }
+};
+
+onValue(alertRef, snapshot => {
+  const data = snapshot.val();
+
+  if (data && data.active) {
+    sendBtn.style.display = "none";
+    cancelBtn.style.display = "block";
+    alertStatus.textContent = "🚨 ALERT ACTIVE";
+    alertStatus.style.color = "#ff4545";
+
+    ackStatus.textContent = data.acknowledged
+      ? "✅ RECEIVER ACKNOWLEDGED"
+      : "⏳ Waiting for receiver...";
+  } else {
+    sendBtn.style.display = "block";
+    cancelBtn.style.display = "none";
+    alertStatus.textContent = "No active alert";
+    alertStatus.style.color = "white";
+    ackStatus.textContent = "Waiting";
+  }
+});
+</script>
+</body>
+</html>
